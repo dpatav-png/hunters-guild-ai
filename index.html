@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Hunters Guild — AI Goal Tracker (V3 AI-Powered)</title>
+
+<!-- ====== STYLES: Cyberpunk neon ====== -->
+<style>
+:root{
+  --bg1:#030616; --bg2:#071427;
+  --neon1:#7C5CFF; --neon2:#00E5FF; --muted:#9aa6b2;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; font-family:Inter,system-ui,Arial; color:#e6eef6;
+  background:
+    radial-gradient(900px 300px at 10% 10%, rgba(124,92,255,0.05), transparent 6%),
+    linear-gradient(180deg,var(--bg1),var(--bg2) 70%);
+  -webkit-font-smoothing:antialiased;
+}
+.app{max-width:1200px;margin:18px auto;padding:14px;display:grid;grid-template-columns:340px 1fr;gap:14px}
+.card{background:rgba(6,10,20,0.6);border-radius:12px;padding:14px;border:1px solid rgba(124,92,255,0.08);box-shadow:0 10px 30px rgba(0,0,0,0.6)}
+.header{
+  height:130px;border-radius:10px;margin-bottom:12px;
+  background-image: url('https://i.imgur.com/your-cyberpunk-bg.png'); /* Replace with your image URL */
+  background-size:cover;background-position:center;border:1px solid rgba(255,255,255,0.02);
+  box-shadow: 0 12px 40px rgba(124,92,255,0.06), inset 0 1px 0 rgba(255,255,255,0.02);
+}
+.h1{font-size:20px;color:var(--neon1);text-shadow:0 0 12px rgba(124,92,255,0.25);margin:0}
+.small{font-size:13px;color:var(--muted)}
+.input, button{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+.neon{background:linear-gradient(90deg,var(--neon1),var(--neon2));border:none;color:#02101a;font-weight:800;cursor:pointer;padding:10px;border-radius:10px;box-shadow:0 10px 30px rgba(124,92,255,0.06)}
+.neon.secondary{background:transparent;border:1px solid var(--neon1);color:var(--neon1)}
+.premium-badge{background:var(--neon2);color:#02101a;padding:4px 8px;border-radius:6px;font-size:12px;font-weight:600}
+.hidden{display:none}
+.loading{opacity:0.5;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="card header"></div>
+    <div class="card">
+      <h1 class="h1">Guild Profile</h1>
+      <div id="userProfile">
+        <p class="small">Login to start hunting</p>
+        <input id="emailInput" class="input w-full" placeholder="Email" type="email">
+        <input id="passwordInput" class="input w-full" placeholder="Password" type="password">
+        <button id="btnLogin" class="neon w-full mt-2">Login</button>
+        <button id="btnSignup" class="neon secondary w-full mt-1">Sign Up</button>
+        <button id="btnSignout" class="neon secondary w-full mt-1 hidden">Logout</button>
+      </div>
+      <div id="profileInfo" class="hidden">
+        <p class="small">Level: <span id="level">1</span> | XP: <span id="xp">0</span>/<span id="nextLevelXp">100</span></p>
+        <p class="small premium-badge hidden" id="premiumBadge">Premium Hunter</p>
+        <button id="btnUpgradePremium" class="neon secondary w-full mt-2">Upgrade to Premium ($9.99/mo)</button>
+      </div>
+    </div>
+    <div class="card">
+      <h1 class="h1">Quick Boost</h1>
+      <button id="btnQuickXP" class="neon secondary w-full">+50 XP (Free)</button>
+    </div>
+  </aside>
+  <main>
+    <div class="card">
+      <h1 class="h1">Daily Quests</h1>
+      <input id="goalTypeInput" class="input w-full" placeholder="Goal type (e.g., fitness, study)" />
+      <button id="btnGenerateAI" class="neon w-full mt-2">Generate AI Quests (Premium)</button>
+      <div id="dailyQuests" class="mt-4"></div>
+    </div>
+    <div class="card">
+      <h1 class="h1">Monthly Goals</h1>
+      <input id="monthlyTitle" class="input w-full" placeholder="Goal title" />
+      <input id="monthlyTarget" class="input w-full mt-2" type="number" placeholder="Target (e.g., 100)" />
+      <button id="btnAddMonthly" class="neon w-full mt-2">Add Goal</button>
+      <div id="monthlyGoals" class="mt-4"></div>
+    </div>
+    <div class="card">
+      <h1 class="h1">Dungeon Mode</h1>
+      <select id="dungeonSelect">
+        <option value="30">30 mins</option>
+        <option value="60">60 mins</option>
+      </select>
+      <button id="btnStartDungeon" class="neon w-full mt-2">Start Dungeon</button>
+      <p id="dungeonTimer" class="small mt-2">Ready</p>
+    </div>
+  </main>
+</div>
+
+<!-- ====== SCRIPTS: Firebase, OpenAI, Stripe ====== -->
+<script type="module">
+  // ====== FIREBASE CONFIG (PASTE YOUR CONFIG HERE) ======
+  const firebaseConfig = {
+    apiKey: "AIza...", // Paste from Firebase
+    authDomain: "yourproject.firebaseapp.com",
+    projectId: "yourproject",
+    storageBucket: "yourproject.appspot.com",
+    messagingSenderId: "123",
+    appId: "1:123:web:abc"
+  };
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+  import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+  import { getFirestore, doc, setDoc, getDoc, collection, addDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  // ====== STRIPE CONFIG (PASTE PRICE ID) ======
+  const STRIPE_PRICE_ID = 'price_abc123'; // Paste from Stripe
+
+  // ====== OPENAI CONFIG (PASTE YOUR KEY) ======
+  const OPENAI_API_KEY = 'sk-abc123'; // Paste from OpenAI
+
+  // ====== UTILS ======
+  function $(id) { return document.getElementById(id); }
+  function currentUser() { return auth.currentUser ? auth.currentUser.uid : null; }
+  function play(sound) { /* Add audio if wanted */ console.log(sound); }
+  function giveXP(amount, reason) {
+    const u = currentUser(); if(!u) return;
+    const userRef = doc(db, 'users', u);
+    getDoc(userRef).then(docSnap => {
+      const data = docSnap.data() || { level:1, xp:0, monthly: [], premium: false };
+      data.xp += amount;
+      while (data.xp >= xpToNext(data.level)) {
+        data.xp -= xpToNext(data.level);
+        data.level++;
+      }
+      setDoc(userRef, data);
+      renderProfile();
+    });
+  }
+  function xpToNext(level) { return level * 100; }
+  function renderProfile() {
+    const u = currentUser();
+    if(!u) { $('profileInfo').classList.add('hidden'); $('userProfile').classList.remove('hidden'); return; }
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { level:1, xp:0, premium: false };
+      $('level').textContent = data.level;
+      $('xp').textContent = data.xp;
+      $('nextLevelXp').textContent = xpToNext(data.level);
+      $('premiumBadge').classList.toggle('hidden', !data.premium);
+      $('profileInfo').classList.remove('hidden');
+      $('userProfile').classList.add('hidden');
+    });
+  }
+  function renderDaily() {
+    const u = currentUser(); if(!u) return;
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { daily: [] };
+      const quests = $('dailyQuests');
+      quests.innerHTML = data.daily.map(q => `<p class="small">${q.title} (+${q.xp} XP) <button onclick="completeQuest('${q.id}')">Complete</button></p>`).join('') || '<p class="small">No quests – Generate with AI!</p>';
+    });
+  }
+  function completeQuest(id) {
+    const u = currentUser(); if(!u) return;
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { daily: [] };
+      const quest = data.daily.find(q => q.id === id);
+      if(quest) giveXP(quest.xp, 'quest');
+      data.daily = data.daily.filter(q => q.id !== id);
+      setDoc(doc(db, 'users', u), data);
+      renderDaily();
+    });
+  }
+  function renderMonthly() {
+    const u = currentUser(); if(!u) return;
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { monthly: [] };
+      const goals = $('monthlyGoals');
+      goals.innerHTML = data.monthly.map(g => `<p class="small">${g.title}: ${g.progress}/${g.target} <button onclick="addMonthlyProgress('${g.id}')">+1</button></p>`).join('') || '<p class="small">Add monthly goals!</p>';
+    });
+  }
+  function addMonthlyProgress(id) {
+    const u = currentUser(); if(!u) return;
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { monthly: [] };
+      const goal = data.monthly.find(g => g.id === id);
+      if(goal) goal.progress = Math.min(goal.target, (goal.progress || 0) + 1);
+      setDoc(doc(db, 'users', u), data);
+      renderMonthly();
+    });
+  }
+
+  // ====== AI GOAL GENERATION (PREMIUM) ======
+  async function generateAIGoals(goalType) {
+    const u = currentUser(); if(!u) return alert('Login first!');
+    getDoc(doc(db, 'users', u)).then(docSnap => {
+      const data = docSnap.data() || { premium: false };
+      if(!data.premium) return alert('Premium for AI – Upgrade below!');
+    });
+    const prompt = `Generate 3 daily quests like Solo Leveling for ${goalType}. Each with title, description, XP reward (50-200). JSON array.`;
+    try {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-3.5-turbo', messages: [{ role: 'user', content: prompt }], max_tokens: 300 })
+      });
+      const result = await response.json();
+      const quests = JSON.parse(result.choices[0].message.content);
+      const u = currentUser();
+      getDoc(doc(db, 'users', u)).then(docSnap => {
+        const data = docSnap.data() || { daily: [] };
+        quests.forEach(q => data.daily.push({ ...q, id: 'd' + Date.now() + Math.random() }));
+        setDoc(doc(db, 'users', u), data);
+        renderDaily();
+      });
+    } catch(e) { alert('AI Error – Check key!'); console.error(e); }
+  }
+
+  // ====== STRIPE PREMIUM UPGRADE ======
+  function upgradePremium() {
+    const stripe = Stripe('pk_test_your_stripe_key'); // Paste public key from Stripe
+    stripe.redirectToCheckout({
+      lineItems: [{ price: STRIPE_PRICE_ID, quantity: 1 }],
+      mode: 'subscription',
+      successUrl: window.location.origin + '?success=1',
+      cancelUrl: window.location.origin + '?cancel=1'
+    }).then(r => console.log(r)).catch(e => alert('Payment Error'));
+  }
+
+  // ====== EVENT LISTENERS ======
+  $('btnLogin').addEventListener('click', async () => {
+    const email = $('emailInput').value; const password = $('passwordInput').value;
+    if(!email || !password) return alert('Fill email/password');
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch(e) { alert('Login failed – Try signup'); }
+  });
+  $('btnSignup').addEventListener('click', async () => {
+    const email = $('emailInput').value; const password = $('passwordInput').value;
+    if(!email || !password) return alert('Fill email/password');
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      await setDoc(doc(db, 'users', userCredential.user.uid), { level:1, xp:0, daily:[], monthly:[], premium: false });
+    } catch(e) { alert('Signup failed'); }
+  });
+  $('btnSignout').addEventListener('click', () => signOut(auth));
+  $('btnUpgradePremium').addEventListener('click', upgradePremium);
+  $('btnGenerateAI').addEventListener('click', () => generateAIGoals($('goalTypeInput').value));
+  $('btnAddMonthly').addEventListener('click', () => {
+    const title = $('monthlyTitle').value.trim(); const target = parseInt($('monthlyTarget').value) || 5;
+    if(!title) return alert('Enter title');
+    const u = currentUser(); if(!u) return alert('Login');
+    addDoc(collection(db, 'users', u, 'monthly'), { title, target, progress:0 });
+    $('monthlyTitle').value = ''; $('monthlyTarget').value = '';
+    renderMonthly();
+  });
+
+  // ====== AUTH LISTENER ======
+  onAuthStateChanged(auth, (user) => {
+    if(user) $('btnSignout').classList.remove('hidden'); else $('btnSignout').classList.add('hidden');
+    renderProfile(); renderDaily(); renderMonthly();
+  });
+
+  // ====== DUNGEON MODE (BASIC TIMER) ======
+  $('btnStartDungeon').addEventListener('click', () => {
+    const mins = parseInt($('dungeonSelect').value, 10);
+    if(confirm(`Start ${mins} min dungeon?`)) {
+      $('dungeonTimer').textContent = `Running... ${mins}:00`;
+      let time = mins * 60;
+      const interval = setInterval(() => {
+        time--;
+        const m = Math.floor(time / 60); const s = time % 60;
+        $('dungeonTimer').textContent = `Running... ${m}:${s.toString().padStart(2,'0')}`;
+        if(time <= 0) {
+          clearInterval(interval);
+          $('dungeonTimer').textContent = 'Complete! +500 XP';
+          giveXP(500, 'dungeon');
+        }
+      }, 1000);
+    }
+  });
+
+  // ====== QUICK XP (FREE) ======
+  $('btnQuickXP').addEventListener('click', () => giveXP(50, 'quick'));
+</script>
+
+<!-- Stripe JS -->
+<script src="https://js.stripe.com/v3/"></script>
+</body>
+</html>
